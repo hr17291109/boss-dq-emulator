@@ -3,6 +3,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from matplotlib.patches import Ellipse
 from getdist import MCSamples, plots
+from chain_io import read_chain
 
 LABELS = {"delta_v": r"\Delta V_{\rm max}", "Vmax_threshould": r"V_{\rm max,th}"}
 
@@ -22,7 +23,7 @@ class MCMCResult:
     n_accept: int
 
     def __init__(self, chain_path, others_path):
-        ch = pd.read_csv(chain_path, sep=r"\s+")
+        ch = read_chain(chain_path)
         self.chi2_col = ch.columns[-1]
         self.params = [c for c in ch.columns if c != self.chi2_col]
         self.labels = [LABELS.get(p, p) for p in self.params]
@@ -30,7 +31,7 @@ class MCMCResult:
         self.X = ch[self.params].values.astype(float)
         self.chi2 = ch[self.chi2_col].values.astype(float)
 
-        ot = pd.read_csv(others_path, sep=r"\s+")
+        ot = read_chain(others_path)
         self.Xr = ot[self.params].values.astype(float)
         self.chi2r = ot[self.chi2_col].values.astype(float)
 

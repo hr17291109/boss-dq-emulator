@@ -5,6 +5,7 @@ from sklearn.gaussian_process.kernels import RBF, ConstantKernel, Matern, WhiteK
 from sklearn.preprocessing import StandardScaler
 from getdist import MCSamples
 from tqdm import tqdm
+from chain_io import read_chain
 
 def read_paramlist(filename):
     f=open(filename,'r')
@@ -19,7 +20,7 @@ def read_paramlist(filename):
 def combine_data(ns, highlow):
     combined_data = []
     for i in range(30):
-        data = np.loadtxt('output/Q'+ str(i) + '/'+highlow+'Z_'+ns+'_Q' + str(i) + '_1000_cov_chi2.dat', skiprows=1)
+        data = read_chain('output/Q' + str(i) + '/' + highlow + 'Z_' + ns + '_Q' + str(i) + '_1000_cov_chi2.dat').to_numpy()
         p = read_paramlist(f"params/Q{str(i).zfill(4)}_input_params.ini")
         best_row = data[np.argmin(data[:,2])]
 
