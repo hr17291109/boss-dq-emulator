@@ -11,7 +11,7 @@ COL_CHI2 = 2
 
 
 def chain_path(i, region, zbin, tag, outdir="output"):
-    return Path(outdir) / f"Q{i}" / f"{zbin}Z_{region}_Q{i}_1000_{tag}cov_chi2.dat"
+    return chain_file(run_base(i, zbin, region, tag="best", outdir=outdir))
 
 def load_rows(path):
     return read_chain(path).to_numpy()
@@ -19,13 +19,14 @@ def load_rows(path):
 def load_chains(i, region, zbin, outdir="output"):
     chains = {}
     for tag in CHAIN_TAGS:
-        path = chain_path(i, region, zbin, tag, outdir)
-        if path.exists():
-            chains[tag] = load_rows(path)
+        try:
+            chains[tag] = load_rows(chain_path(i, region, zbin, tag, outdir))
+        except FileNotFoundError:
+            pass
     return chains
 
 def best_chain_path(i, region, zbin, outdir="output"):
-    return Path(outdir) / f"Q{i}" / f"{zbin}Z_{region}_Q{i}_1000_best_cov_chi2.dat"
+    return chain_file(run_base(i, zbin, region, tag="best", outdir=outdir))
 
 def load_best_chain(i, region, zbin, outdir="output"):
     path = best_chain_path(i, region, zbin, outdir)

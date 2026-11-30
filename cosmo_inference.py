@@ -20,7 +20,7 @@ def read_paramlist(filename):
 def combine_data(ns, highlow):
     combined_data = []
     for i in range(30):
-        data = read_chain('output/Q' + str(i) + '/' + highlow + 'Z_' + ns + '_Q' + str(i) + '_1000_cov_chi2.dat').to_numpy()
+        data = read_chain(chain_file(run_base(i, highlow, ns))).to_numpy()
         p = read_paramlist(f"params/Q{str(i).zfill(4)}_input_params.ini")
         best_row = data[np.argmin(data[:,2])]
 
