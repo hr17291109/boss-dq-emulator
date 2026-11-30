@@ -10,7 +10,6 @@
 #include <fftw3.h>
 #include <random>
 #include <gsl/gsl_rng.h>
-#include <time.h>
 #include <yaml-cpp/yaml.h>
 #include "binneddata.hpp"
 #include "fielddata.hpp"
@@ -23,6 +22,7 @@
 #include "pk_tools.hpp"
 
 int main(int argc, char **argv) {
+    const double t_start = omp_get_wtime();
     if (argc < 2) {
         std::cerr << "Usage: " << argv[0] << " <config.yaml>" << std::endl;
         return 1;
@@ -169,7 +169,6 @@ int main(int argc, char **argv) {
     double ns;       // Spectral index
     double k0;       // The "pivot" wavenumber at which As is given
     double Omegam_fid;
-    time_t t1 = time(0);
 
     param::parameter p1(FileBase + "/" + params_dir + "/" + nugenic_param_file);
     Omega_cb = p1.get<double>("Omega");
@@ -218,6 +217,7 @@ int main(int argc, char **argv) {
     std::vector<myhosthalo_str> halos;
     std::vector<myhosthalo_full_str> halos_full;
     load_halo_full_vmaxthreshold(FileBase, snapnum, halos_full);
+    std::cout << "setup time: " << omp_get_wtime() - t_start << " s" << std::endl;
 
     int k = 0;
     long long int ii;
@@ -244,6 +244,7 @@ int main(int argc, char **argv) {
     std::vector<double> vthlist(Nmc);
 
     for (k = 0; k < Nmc; k++) {
+        const double t_step = omp_get_wtime();
         std::cout << "loop number: " << k << std::endl;
         chi2 = 0;
         gsl_rng_set(rand_halo, kHaloSeed);
@@ -307,8 +308,9 @@ int main(int argc, char **argv) {
         std::cout << "chi2 = " << std::setprecision(16) << chi2 << std::endl;
         mcmc(chi2, delta_v, v_th, chi2list, dvlist, vthlist, rand_mcmc, k, ofile, dfile, cov_mat);
 
-        time_t t2 = time(0);
-        std::cout << "finish time: " << t2 - t1 << std::endl;
+        const double now = omp_get_wtime();
+        std::cout << "step time: "  << now - t_step  << " s, "
+                  << "total time: " << now - t_start << " s" << std::endl;
         std::cout << "##############################################" << std::endl;
     }
     gsl_rng_free(rand_halo);
