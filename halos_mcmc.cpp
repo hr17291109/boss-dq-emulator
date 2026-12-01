@@ -39,10 +39,18 @@ int main(int argc, char **argv) {
     double delta_v       = config["delta_v"].as<double>();
     int NS               = config["ns_type"].as<int>();
     int Nmc              = config["n_mc"].as<int>();
-    double fit_kmax      = config["kmax"].as<double>();
+    const double fit_kmin = config["fit_kmin"].as<double>(0.0);
     int mcmc_seed = config["mcmc_seed"].as<int>(1);
     const bool use_hartlap = config["hartlap"].as<bool>(false);
     std::cout << "hartlap: " << (use_hartlap ? "true" : "false") << std::endl;
+
+    double fit_kmax;
+    if (config["fit_kmax"])      fit_kmax = config["fit_kmax"].as<double>();
+    else if (config["kmax"])     fit_kmax = config["kmax"].as<double>();
+    else {
+        std::cerr << "fit_kmax is required in config" << std::endl;
+        return 1;
+    }
 
     if (!config["step_covariance"]) {
         std::cerr << "step_covariance is required in config" << std::endl;
@@ -72,6 +80,10 @@ int main(int argc, char **argv) {
     std::cout << "Loaded Covariance Matrix:\n" << cov_mat
               << "\n(rho = " << rho << ")" << std::endl;
 
+    const FitRange fit = make_fit_range(fit_kmin, fit_kmax);
+    std::cout << "fit range: [" << fit.k_lo() << ", " << fit.k_hi()
+              << "), n_data = " << fit.n_data() << std::endl;
+    
     // Simulation parameters
     double Box;      // in Mpc/h
     double redshift; // The output redshift
@@ -307,7 +319,7 @@ int main(int argc, char **argv) {
         }
         std::cout << "check delta_v = " << delta_v << std::endl;
         std::cout << "check v_th = " << v_th << std::endl;
-        chi_square(Bpk, WM, C, pk0, pk2, pk4, chi2, fit_kmax, use_hartlap);
+        chi_square(Bpk, WM, C, pk0, pk2, pk4, chi2, fit, use_hartlap);
         std::cout << "chi2 = " << std::setprecision(16) << chi2 << std::endl;
         mcmc(chi2, delta_v, v_th, chi2list, dvlist, vthlist, rand_mcmc, k, ofile, dfile, cov_mat);
 
