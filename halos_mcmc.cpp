@@ -6,6 +6,7 @@
 #include <iomanip>
 #include <cmath>
 #include <vector>
+#include <limits>
 #include <omp.h>
 #include <fftw3.h>
 #include <gsl/gsl_rng.h>
@@ -142,6 +143,9 @@ int main(int argc, char **argv) {
     const char* velocity_type = "corevel";
     #endif
 
+    if (!in_prior(delta_v, v_th))
+        die("initial point (delta_v, v_th) is outside the prior");
+
     // output files
     std::ofstream ofile(OutBase + "_chain.dat");
     std::ofstream dfile(OutBase + "_rejected.dat");
@@ -263,66 +267,72 @@ int main(int argc, char **argv) {
     for (k = 0; k < Nmc; k++) {
         const double t_step = omp_get_wtime();
         std::cout << "loop number: " << k << std::endl;
-        chi2 = 0;
-        gsl_rng_set(rand_halo, kHaloSeed);
-        ii = 0;
-        std::cout << "resize halos ... ";
-        halos.resize(halos_full.size());
-        std::cout << "done." << std::endl;
-        std::cout << "select halos ... ";
-    	for (long long int i = 0; i < halos.size(); i++) {
-            prob = 0.5 * (1.0 + tanh((halos_full[i].mass - v_th) / delta_v));
-            rand_num = gsl_rng_uniform(rand_halo);
 
-            if (prob >= rand_num) {
-                halos[ii].mass = halos_full[i].mass;
-                for (int j = 0; j < 3; j++) {
-                    halos[ii].pos[j] = halos_full[i].pos[j];
-                    halos[ii].vel[j] = halos_full[i].vel[j];
+        if (in_prior(delta_v, v_th)) {
+            chi2 = 0;
+            gsl_rng_set(rand_halo, kHaloSeed);
+            ii = 0;
+            std::cout << "resize halos ... ";
+            halos.resize(halos_full.size());
+            std::cout << "done." << std::endl;
+            std::cout << "select halos ... ";
+            for (long long int i = 0; i < halos.size(); i++) {
+                prob = 0.5 * (1.0 + tanh((halos_full[i].mass - v_th) / delta_v));
+                rand_num = gsl_rng_uniform(rand_halo);
+
+                if (prob >= rand_num) {
+                    halos[ii].mass = halos_full[i].mass;
+                    for (int j = 0; j < 3; j++) {
+                        halos[ii].pos[j] = halos_full[i].pos[j];
+                        halos[ii].vel[j] = halos_full[i].vel[j];
+                    }
+                    ii++;
                 }
-                ii++;
             }
+
+            halos.resize(ii);
+            std::cout << "done." << std::endl;
+
+            BinnedData pk0(nbins, kmin, kmax, logbin);
+            BinnedData pk2(nbins, kmin, kmax, logbin);
+            BinnedData pk4(nbins, kmin, kmax, logbin);
+
+            for (int los_dir = 0; los_dir < 3; los_dir++) {
+
+                Df1.clear_elements();
+                Df1.change_space(false);
+                Df1.assignment(halos, true, false, sfac, los_dir);
+                Df1.do_fft();
+                Df2.clear_elements();
+                Df2.change_space(false);
+                Df2.assignment(halos, true, true, sfac, los_dir);
+                Df2.do_fft();
+                Df2.adjust_grid(); // correct for the phase shift
+
+                halo_overdensity.clear_elements();
+                halo_overdensity.change_space(true);
+                halo_overdensity.average2fields(Df1, Df2); // merge the 2 fields into one
+
+                // Monopole moment
+                int ell = 0;
+                halo_overdensity.calc_power(pk0, ell, efile, Omegam_fid, redshift, los_dir);
+
+                // Quadrupole moment
+                ell = 2;
+                halo_overdensity.calc_power(pk2, ell, efile, Omegam_fid, redshift, los_dir);
+
+                // Hexadecapole moment
+                ell = 4;
+                halo_overdensity.calc_power(pk4, ell, efile, Omegam_fid, redshift, los_dir);
+            }
+            std::cout << "check delta_v = " << delta_v << std::endl;
+            std::cout << "check v_th = " << v_th << std::endl;
+            chi_square(Bpk, WM, C, pk0, pk2, pk4, chi2, fit, use_hartlap);
+            std::cout << "chi2 = " << std::setprecision(16) << chi2 << std::endl;
+        } else {
+            chi2 = std::numeric_limits<double>::infinity();
+            std::cout << "proposal outside the prior: rejected without evaluation" << std::endl;
         }
-
-        halos.resize(ii);
-        std::cout << "done." << std::endl;
-
-        BinnedData pk0(nbins, kmin, kmax, logbin);
-        BinnedData pk2(nbins, kmin, kmax, logbin);
-        BinnedData pk4(nbins, kmin, kmax, logbin);
-
-        for (int los_dir = 0; los_dir < 3; los_dir++) {
-
-            Df1.clear_elements();
-            Df1.change_space(false);
-            Df1.assignment(halos, true, false, sfac, los_dir);
-            Df1.do_fft();
-            Df2.clear_elements();
-            Df2.change_space(false);
-            Df2.assignment(halos, true, true, sfac, los_dir);
-            Df2.do_fft();
-            Df2.adjust_grid(); // correct for the phase shift
-
-            halo_overdensity.clear_elements();
-            halo_overdensity.change_space(true);
-            halo_overdensity.average2fields(Df1, Df2); // merge the 2 fields into one
-
-            // Monopole moment
-            int ell = 0;
-            halo_overdensity.calc_power(pk0, ell, efile, Omegam_fid, redshift, los_dir);
-
-            // Quadrupole moment
-            ell = 2;
-            halo_overdensity.calc_power(pk2, ell, efile, Omegam_fid, redshift, los_dir);
-
-            // Hexadecapole moment
-            ell = 4;
-            halo_overdensity.calc_power(pk4, ell, efile, Omegam_fid, redshift, los_dir);
-        }
-        std::cout << "check delta_v = " << delta_v << std::endl;
-        std::cout << "check v_th = " << v_th << std::endl;
-        chi_square(Bpk, WM, C, pk0, pk2, pk4, chi2, fit, use_hartlap);
-        std::cout << "chi2 = " << std::setprecision(16) << chi2 << std::endl;
         mcmc(chi2, delta_v, v_th, chi2list, dvlist, vthlist, rand_mcmc, k, ofile, dfile, cov_mat);
 
         const double now = omp_get_wtime();

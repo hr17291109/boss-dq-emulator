@@ -228,61 +228,45 @@ inline void chi_square(const Eigen::VectorXd &Bpk, const Eigen::MatrixXd &WM,
     if (use_hartlap) x2 *= hartlap_factor(sub_size);
 }
 
+inline bool in_prior(double delta_v, double v_th) {
+    return delta_v > 0 && v_th > 0;
+}
+
 inline void mcmc(double chi2, double& delta_v, double& v_th,
           std::vector<double>& chi2list, std::vector<double>& dvlist,
           std::vector<double>& vthlist, gsl_rng* rand_ins, int k,
-          std::ofstream& ofs, std::ofstream& dfs, Eigen::Matrix2d cov) {
-    double sigma_x = std::sqrt(cov(0, 0));
-    double sigma_y = std::sqrt(cov(1, 1));
-    double cov_xy  = cov(0, 1);
-    double rho     = cov_xy / (sigma_x * sigma_y);
-    double step_dv, step_vth;
+          std::ofstream& ofs, std::ofstream& dfs, const Eigen::Matrix2d& cov) {
+    const double sigma_x = std::sqrt(cov(0, 0));
+    const double sigma_y = std::sqrt(cov(1, 1));
+    const double rho     = cov(0, 1) / (sigma_x * sigma_y);
 
+    bool accept;
+    int branch;
     if (k == 0 || chi2 < chi2list[k - 1]) {
+        accept = true;
+        branch = 0;
+    } else {
+        const double r = std::exp(-(chi2 - chi2list[k - 1]) / 2.0);
+        accept = r > gsl_rng_uniform(rand_ins);
+        branch = accept ? 1 : 2;
+    }
+
+    if (accept) {
         chi2list[k] = chi2;
         dvlist[k]   = delta_v;
         vthlist[k]  = v_th;
-        ofs << dvlist[k] << " " << vthlist[k] << " " << chi2list[k] << std::endl;
-
-        do {
-            gsl_ran_bivariate_gaussian(rand_ins, sigma_x, sigma_y, rho, &step_dv, &step_vth);
-            delta_v = dvlist[k] + step_dv;
-            v_th    = vthlist[k] + step_vth;
-        } while (delta_v < 0 || v_th < 0);
-
-        std::cout << "if number: " << 0 << std::endl;
     } else {
-        double r        = std::exp(-(chi2 - chi2list[k - 1]) / 2.0);
-        double rand_num = gsl_rng_uniform(rand_ins);
-
-        if (r > rand_num) {
-            chi2list[k] = chi2;
-            dvlist[k]   = delta_v;
-            vthlist[k]  = v_th;
-            ofs << dvlist[k] << " " << vthlist[k] << " " << chi2list[k] << std::endl;
-
-            do {
-                gsl_ran_bivariate_gaussian(rand_ins, sigma_x, sigma_y, rho, &step_dv, &step_vth);
-                delta_v = dvlist[k] + step_dv;
-                v_th    = vthlist[k] + step_vth;
-
-            } while (delta_v < 0 || v_th < 0);
-
-            std::cout << "if number: " << 1 << std::endl;
-        } else {
-            chi2list[k] = chi2list[k - 1];
-            dvlist[k]   = dvlist[k - 1];
-            vthlist[k]  = vthlist[k - 1];
-            ofs << dvlist[k] << " " << vthlist[k] << " " << chi2list[k] << std::endl;
-            dfs << delta_v << " " << v_th << " " << chi2 << std::endl;
-
-            do {
-                gsl_ran_bivariate_gaussian(rand_ins, sigma_x, sigma_y, rho, &step_dv, &step_vth);
-                delta_v = dvlist[k - 1] + step_dv;
-                v_th    = vthlist[k - 1] + step_vth;
-            } while (delta_v < 0 || v_th < 0);
-
-            std::cout << "if number: " << 2 << std::endl;
-        }
+        chi2list[k] = chi2list[k - 1];
+        dvlist[k]   = dvlist[k - 1];
+        vthlist[k]  = vthlist[k - 1];
+        dfs << delta_v << " " << v_th << " " << chi2 << std::endl;
     }
+    ofs << dvlist[k] << " " << vthlist[k] << " " << chi2list[k] << std::endl;
+
+    double step_dv, step_vth;
+    gsl_ran_bivariate_gaussian(rand_ins, sigma_x, sigma_y, rho, &step_dv, &step_vth);
+    delta_v = dvlist[k] + step_dv;
+    v_th    = vthlist[k] + step_vth;
+
+    std::cout << "if number: " << branch << std::endl;
 }
