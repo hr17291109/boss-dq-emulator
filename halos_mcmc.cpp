@@ -152,15 +152,17 @@ int main(int argc, char **argv) {
     auto write_header = [&](std::ofstream& f) {
         f << std::setprecision(15);
         f << "# git: "       << GIT_HASH << "\n"
-        << "# config: "    << argv[1] << "\n"
-        << "# v_th_init: " << v_th << " delta_v_init: " << delta_v << "\n"
-        << "# step_cov: "  << cov_mat(0, 0) << " " << cov_mat(0, 1) << " " << cov_mat(1, 1) << "\n"
-        << "# mcmc_seed: " << mcmc_seed << "\n"
-        << "# halo_seed: " << kHaloSeed << "\n"
-        << "# velocity: "  << velocity_type << "\n"
-        << "# fit_kmax: "  << fit_kmax << "\n"
-        << "# hartlap: "   << (use_hartlap ? "true" : "false") << "\n"
-        << "# n_mc: "      << Nmc << "\n";
+          << "# config: "    << argv[1] << "\n"
+          << "# v_th_init: " << v_th << " delta_v_init: " << delta_v << "\n"
+          << "# step_cov: "  << cov_mat(0, 0) << " " << cov_mat(0, 1) << " " << cov_mat(1, 1) << "\n"
+          << "# mcmc_seed: " << mcmc_seed << "\n"
+          << "# halo_seed: " << kHaloSeed << "\n"
+          << "# velocity: "  << velocity_type << "\n"
+          << "# fit_kmin: "  << fit.k_lo() << " fit_kmax: " << fit.k_hi() << "\n"
+          << "# n_data: "    << fit.n_data() << "\n"
+          << "# hartlap: "   << (use_hartlap ? "true" : "false")
+          << " factor: "     << (use_hartlap ? hartlap_factor(fit.n_data()) : 1.0) << "\n"
+          << "# n_mc: "      << Nmc << "\n";
         f << "delta_v Vmax_threshold chi2" << std::endl;
     };
     write_header(ofile);
