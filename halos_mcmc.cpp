@@ -21,6 +21,10 @@
 #include "filenames.hpp"
 #include "pk_tools.hpp"
 
+#ifndef GIT_HASH
+#define GIT_HASH "unknown"
+#endif
+
 int main(int argc, char **argv) {
     const double t_start = omp_get_wtime();
     if (argc < 2) {
