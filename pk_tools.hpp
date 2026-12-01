@@ -12,7 +12,6 @@
 #include <gsl/gsl_rng.h>
 #include <gsl/gsl_randist.h>
 
-
 [[noreturn]] inline void die(const std::string& msg) {
     std::cerr << "ERROR: " << msg << std::endl;
     std::exit(1);
@@ -48,6 +47,34 @@ inline Eigen::MatrixXd read_matrix_file(const std::string& fname, int nrows, int
         die(fname + ": expected " + std::to_string(nrows) + " rows, got " + std::to_string(i));
     if (!m.allFinite()) die(fname + ": non-finite entries");
     return m;
+}
+
+inline double hartlap_factor(int n_data, int n_mocks = 2048) {
+    return double(n_mocks - n_data - 2) / double(n_mocks - 1);
+}
+
+constexpr int kNbinPerMultipole = 40;
+constexpr double kCoarseBinWidth = kmax / kNbinPerMultipole;
+
+struct FitRange {
+    int i_lo;
+    int i_hi;
+    int    n_per_ell() const { return i_hi - i_lo; }
+    int    n_data()    const { return 3 * n_per_ell(); }
+    double k_lo()      const { return i_lo * kCoarseBinWidth; }
+    double k_hi()      const { return i_hi * kCoarseBinWidth; }
+};
+
+inline FitRange make_fit_range(double fit_kmin, double fit_kmax) {
+    const FitRange r{static_cast<int>(std::lround(fit_kmin / kCoarseBinWidth)),
+                     static_cast<int>(std::lround(fit_kmax / kCoarseBinWidth))};
+    if (r.i_lo < 0 || r.i_hi > kNbinPerMultipole || r.i_lo >= r.i_hi)
+        die("invalid fit range: fit_kmin = " + std::to_string(fit_kmin)
+            + ", fit_kmax = " + std::to_string(fit_kmax));
+    if (std::abs(r.k_lo() - fit_kmin) > 1e-9 || std::abs(r.k_hi() - fit_kmax) > 1e-9)
+        std::cerr << "WARNING: fit range rounded to [" << r.k_lo() << ", "
+                  << r.k_hi() << ")" << std::endl;
+    return r;
 }
 
 inline void ps_fileload(const std::string& fname, Eigen::VectorXd& pk) {
@@ -148,16 +175,10 @@ inline void mwc_fileload(const std::string &Mfname, const std::string &Wfname, c
               << ", C: " << C.rows() << "x" << C.cols() << std::endl;
 }
 
-inline double hartlap_factor(int n_data, int n_mocks = 2048) {
-    return double(n_mocks - n_data - 2) / double(n_mocks - 1);
-}
-
 inline void chi_square(const Eigen::VectorXd &Bpk, const Eigen::MatrixXd &WM,
                 const Eigen::MatrixXd &C, const BinnedData &pk0,
                 const BinnedData &pk2, const BinnedData &pk4,
-                double &x2, double fit_kmax, bool use_hartlap) {
-    constexpr int kNbinPerMultipole = 40;
-
+                double &x2, const FitRange &fit, bool use_hartlap) {
     Eigen::VectorXd pk(1200);
     Eigen::VectorXd wmp(200);
     Eigen::VectorXd psim0(pk0.get_nbin());
@@ -184,31 +205,20 @@ inline void chi_square(const Eigen::VectorXd &Bpk, const Eigen::MatrixXd &WM,
         }
     }
 
-    constexpr double kBinWidth = kmax / kNbinPerMultipole;
-    int limit = static_cast<int>(std::round(fit_kmax / kBinWidth));
-    if (limit < 1 || limit > kNbinPerMultipole) {
-        std::cerr << "invalid fit_kmax: " << fit_kmax << std::endl;
-        std::exit(1);
-    }
-
-    int sub_size = limit * 3;
+    const int n        = fit.n_per_ell();
+    const int sub_size = fit.n_data();
     Eigen::MatrixXd C_sub(sub_size, sub_size);
     Eigen::VectorXd Bpk_sub(sub_size);
     Eigen::VectorXd psim_sub(sub_size);
 
     for (int m_row = 0; m_row < 3; m_row++) {
-        int orig_row_start = m_row * kNbinPerMultipole;
-        int sub_row_start = m_row * limit;
-
-        Bpk_sub.segment(sub_row_start, limit) = Bpk.segment(orig_row_start, limit);
-        psim_sub.segment(sub_row_start, limit) = psim_full.segment(orig_row_start, limit);
-
+        const int orig_row = m_row * kNbinPerMultipole + fit.i_lo;
+        const int sub_row  = m_row * n;
+        Bpk_sub.segment(sub_row, n)  = Bpk.segment(orig_row, n);
+        psim_sub.segment(sub_row, n) = psim_full.segment(orig_row, n);
         for (int m_col = 0; m_col < 3; m_col++) {
-            int orig_col_start = m_col * kNbinPerMultipole;
-            int sub_col_start = m_col * limit;
-
-            C_sub.block(sub_row_start, sub_col_start, limit, limit) =
-                C.block(orig_row_start, orig_col_start, limit, limit);
+            const int orig_col = m_col * kNbinPerMultipole + fit.i_lo;
+            C_sub.block(sub_row, m_col * n, n, n) = C.block(orig_row, orig_col, n, n);
         }
     }
 
@@ -216,8 +226,6 @@ inline void chi_square(const Eigen::VectorXd &Bpk, const Eigen::MatrixXd &WM,
     Eigen::LDLT<Eigen::MatrixXd> ldlt(C_sub);
     x2 = delta.dot(ldlt.solve(delta));
     if (use_hartlap) x2 *= hartlap_factor(sub_size);
-    //Eigen::MatrixXd Cinv_sub = C_sub.inverse();
-    //x2 = delta.transpose() * Cinv_sub * delta;
 }
 
 inline void mcmc(double chi2, double& delta_v, double& v_th,
