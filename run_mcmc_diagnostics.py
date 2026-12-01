@@ -6,7 +6,8 @@ import plot_ghc_mcmc as pgm
 #reload(pgm)
 
 def main():
-    chain1 = pgm.MCMCResult('output/Q1/HIGHZ_NGC_Q1_500_k03_cov_chi2.dat', 'output/Q1/HIGHZ_NGC_Q1_500_k03_others_cov_chi2.dat')
+    base = "output/Q1/HIGHZ_NGC_Q1_500_k03"
+    chain1 = pgm.MCMCResult(chain_file(base), rejected_file(base))
     sigma_prop, starts = chain1.prop_next_run(n_start=4, spread=2.0, jitter=1.0)
     print(f"acceptance = {chain1.acceptance:.4f}")
     print("chi2 minimum point: ", chain1.xmin)

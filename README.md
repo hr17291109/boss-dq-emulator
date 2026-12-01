@@ -31,7 +31,7 @@ $$
 [C++]    halos_mcmc.exe configs/<config>.yaml
            ハロー選択 (tanh 確率) → 3 視線方向で P_ℓ(k) 測定 (CIC + interlacing, AP 込み)
            → 窓関数畳み込み → χ² → Metropolis で (ΔV_max, V_max,th) を探索
-           ↓  output/Q*/..._cov_chi2.dat
+           ↓  output/Q*/<output_base>_chain.dat
 [Python] 宇宙論ごとの適合度を集約 → GP 回帰 → 宇宙論 MCMC → 事後分布
 ```
 
@@ -107,8 +107,10 @@ cp configs_example/<template>.yaml configs/Q1_highz_ngc.yaml   # 編集して使
 
 出力：
 
-- `output/Q*/<output_base>_cov_chi2.dat` — 採択されたチェーン
-- `output/Q*/<output_base>_others_cov_chi2.dat` — 棄却された提案（採択率の計算用）
+- `output/Q*/<output_base>_chain.dat` — 採択されたチェーン
+- `output/Q*/<output_base>_rejected.dat` — 棄却された提案（採択率の計算用）
+
+（2026-11 以前の出力は `_cov_chi2.dat` / `_others_cov_chi2.dat`。`chain_io` はどちらも読める）
 
 ### 2. チェーンの診断
 
