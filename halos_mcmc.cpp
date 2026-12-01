@@ -8,9 +8,7 @@
 #include <vector>
 #include <omp.h>
 #include <fftw3.h>
-#include <random>
 #include <gsl/gsl_rng.h>
-#include <time.h>
 #include <yaml-cpp/yaml.h>
 #include "binneddata.hpp"
 #include "fielddata.hpp"
@@ -22,7 +20,12 @@
 #include "filenames.hpp"
 #include "pk_tools.hpp"
 
+#ifndef GIT_HASH
+#define GIT_HASH "unknown"
+#endif
+
 int main(int argc, char **argv) {
+    const double t_start = omp_get_wtime();
     if (argc < 2) {
         std::cerr << "Usage: " << argv[0] << " <config.yaml>" << std::endl;
         return 1;
@@ -38,27 +41,36 @@ int main(int argc, char **argv) {
     int Nmc              = config["n_mc"].as<int>();
     double fit_kmax      = config["kmax"].as<double>();
     int mcmc_seed = config["mcmc_seed"].as<int>(1);
+    const bool use_hartlap = config["hartlap"].as<bool>(false);
+    std::cout << "hartlap: " << (use_hartlap ? "true" : "false") << std::endl;
 
-    Eigen::MatrixXd cov_mat(2, 2);
-    if (config["step_covariance"]) {
-        YAML::Node cov_node = config["step_covariance"];
-
-        for (int i = 0; i < 2; i++) {
-            for (int j = 0; j < 2; j++) {
-                cov_mat(i, j) = cov_node[i][j].as<double>();
-            }
+    if (!config["step_covariance"]) {
+        std::cerr << "step_covariance is required in config" << std::endl;
+        return 1;
+    }
+    YAML::Node cov_node = config["step_covariance"];
+    if (!cov_node.IsSequence() || cov_node.size() != 2 ||
+        cov_node[0].size() != 2 || cov_node[1].size() != 2) {
+        std::cerr << "step_covariance must be a 2x2 matrix" << std::endl;
+        return 1;
+    }
+    Eigen::Matrix2d cov_mat;
+    for (int i = 0; i < 2; i++) {
+        for (int j = 0; j < 2; j++) {
+            cov_mat(i, j) = cov_node[i][j].as<double>();
         }
-        std::cout << "Loaded Covariance Matrix:\n" << cov_mat << std::endl;
     }
 
-    // Cosmological parameters
-    double Omega_cb; // This is Omega_c + Omega_b, not Omega_m
-    double Omega_m;  // Omega_m (=Omega_cb + Omega_{massive-neutrino})
-    double h0;       // Dimensionless hubble parameter (should be around 0.7)
-    double As;       // Amplitude of the primordial fluctuations
-    double ns;       // Spectral index
-    double k0;       // The "pivot" wavenumber at which As is given
-    double Omegam_fid;
+    const double rho = cov_mat(0, 1) / std::sqrt(cov_mat(0, 0) * cov_mat(1, 1));
+    const bool symmetric = std::abs(cov_mat(0, 1) - cov_mat(1, 0))
+                        <= 1e-12 * std::abs(cov_mat(0, 1));
+    if (cov_mat(0, 0) <= 0 || cov_mat(1, 1) <= 0 || !symmetric || !(std::abs(rho) < 1)) {
+        std::cerr << "step_covariance must be symmetric positive definite:\n"
+                  << cov_mat << std::endl;
+        return 1;
+    }
+    std::cout << "Loaded Covariance Matrix:\n" << cov_mat
+              << "\n(rho = " << rho << ")" << std::endl;
 
     // Simulation parameters
     double Box;      // in Mpc/h
@@ -66,9 +78,8 @@ int main(int argc, char **argv) {
     int ng(512); // Number of grid points per dim for FFT
     int Npart1d;
     int zBOSS = -1;
-    time_t t1 = time(0);
 
-    switch(snapnum){
+    switch (snapnum) {
         case 0:
             redshift = 0.61;
             zBOSS    = 3;
@@ -85,7 +96,82 @@ int main(int argc, char **argv) {
             std::cerr << "unsupported snapnum: " << snapnum << std::endl;
             return 1;
     }
+    if (zBOSS < 0) {
+        std::cerr << "snapnum " << snapnum << " (z=" << redshift
+                  << ") has no corresponding BOSS redshift bin" << std::endl;
+        return 1;
+    }
     std::cerr << "Redshift: " << redshift << std::endl;
+
+    std::string pk_file, Mfname, Wfname, Cfname;
+
+    switch (NS) {
+        case 0:
+            pk_file = "BOSSmultipoles/ps1D_BOSS_DR12_NGC_z" + itos(zBOSS) + "_COMPnbar_TSC_700_700_700_400_renorm.dat";
+            Mfname  = "BOSSmultipoles/M_BOSS_DR12_NGC_z" + itos(zBOSS) + "_V6C_1_1_1_1_1_1200_2000.matrix";
+            Wfname  = "BOSSmultipoles/W_BOSS_DR12_NGC_z" + itos(zBOSS) + "_V6C_1_1_1_1_1_10_200_2000_averaged_v1.matrix";
+            Cfname  = "BOSSmultipoles/C_2048_BOSS_DR12_NGC_z" + itos(zBOSS) + "_V6C_1_1_1_1_1_10_200_200_prerecon.matrix";
+            break;
+        case 1:
+            pk_file = "BOSSmultipoles/ps1D_BOSS_DR12_SGC_z" + itos(zBOSS) + "_COMPnbar_TSC_700_700_700_400_renorm.dat";
+            Mfname  = "BOSSmultipoles/M_BOSS_DR12_SGC_z" + itos(zBOSS) + "_V6C_1_1_1_1_1_1200_2000.matrix";
+            Wfname  = "BOSSmultipoles/W_BOSS_DR12_SGC_z" + itos(zBOSS) + "_V6C_1_1_1_1_1_10_200_2000_averaged_v1.matrix";
+            Cfname  = "BOSSmultipoles/C_2048_BOSS_DR12_SGC_z" + itos(zBOSS) + "_V6C_1_1_1_1_1_10_200_200_prerecon.matrix";
+            break;
+		default:
+			std::cerr << "Invalid ns_type: " << NS << std::endl;
+    		return 1;
+    }
+
+    constexpr unsigned long kHaloSeed = 12345;
+    #ifdef USE_BULKVEL
+    const char* velocity_type = "bulkvel";
+    #else
+    const char* velocity_type = "corevel";
+    #endif
+
+    // output files
+    std::ofstream ofile(OutBase + "_chain.dat");
+    std::ofstream dfile(OutBase + "_rejected.dat");
+    if (!ofile || !dfile) {
+        die("cannot open output files for " + OutBase + " (does the directory exist?)");
+    }
+
+    auto write_header = [&](std::ofstream& f) {
+        f << std::setprecision(15);
+        f << "# git: "       << GIT_HASH << "\n"
+        << "# config: "    << argv[1] << "\n"
+        << "# v_th_init: " << v_th << " delta_v_init: " << delta_v << "\n"
+        << "# step_cov: "  << cov_mat(0, 0) << " " << cov_mat(0, 1) << " " << cov_mat(1, 1) << "\n"
+        << "# mcmc_seed: " << mcmc_seed << "\n"
+        << "# halo_seed: " << kHaloSeed << "\n"
+        << "# velocity: "  << velocity_type << "\n"
+        << "# fit_kmax: "  << fit_kmax << "\n"
+        << "# hartlap: "   << (use_hartlap ? "true" : "false") << "\n"
+        << "# n_mc: "      << Nmc << "\n";
+        f << "delta_v Vmax_threshold chi2" << std::endl;
+    };
+    write_header(ofile);
+    write_header(dfile);
+
+    // BOSS files
+    Eigen::VectorXd Bpk(120);
+    ps_fileload(pk_file, Bpk);
+
+    Eigen::MatrixXd M(2000, 1200);
+    Eigen::MatrixXd W(200, 2000);
+    Eigen::MatrixXd C(120, 120);
+    mwc_fileload(Mfname, Wfname, Cfname, M, W, C);
+    Eigen::MatrixXd WM = W * M;
+
+    // Cosmological parameters
+    double Omega_cb; // This is Omega_c + Omega_b, not Omega_m
+    double Omega_m;  // Omega_m (=Omega_cb + Omega_{massive-neutrino})
+    double h0;       // Dimensionless hubble parameter (should be around 0.7)
+    double As;       // Amplitude of the primordial fluctuations
+    double ns;       // Spectral index
+    double k0;       // The "pivot" wavenumber at which As is given
+    double Omegam_fid;
 
     param::parameter p1(FileBase + "/" + params_dir + "/" + nugenic_param_file);
     Omega_cb = p1.get<double>("Omega");
@@ -106,7 +192,6 @@ int main(int argc, char **argv) {
     std::cout << "kpivot: " << k0 << std::endl;
 
     param::parameter p2(FileBase + "/" + params_dir + "/" + class_param_file);
-
     Omega_m    = p2.get<double>("Omega_m");
     Omegam_fid = 0.31;
     std::cout << "Info from " << FileBase + "/" + params_dir + "/" + class_param_file << std::endl;
@@ -134,40 +219,8 @@ int main(int argc, char **argv) {
     std::cerr << "### Load halos from " << FileBase+"/halo_catalog" << " ###" << std::endl;
     std::vector<myhosthalo_str> halos;
     std::vector<myhosthalo_full_str> halos_full;
-
     load_halo_full_vmaxthreshold(FileBase, snapnum, halos_full);
-
-    std::string pk_file;
-    std::string Mfname;
-    std::string Wfname;
-    std::string Cfname;
-
-    switch(NS) {
-        case 0:
-            pk_file = "BOSSmultipoles/ps1D_BOSS_DR12_NGC_z" + itos(zBOSS) + "_COMPnbar_TSC_700_700_700_400_renorm.dat";
-            Mfname  = "BOSSmultipoles/M_BOSS_DR12_NGC_z" + itos(zBOSS) + "_V6C_1_1_1_1_1_1200_2000.matrix";
-            Wfname  = "BOSSmultipoles/W_BOSS_DR12_NGC_z" + itos(zBOSS) + "_V6C_1_1_1_1_1_10_200_2000_averaged_v1.matrix";
-            Cfname  = "BOSSmultipoles/C_2048_BOSS_DR12_NGC_z" + itos(zBOSS) + "_V6C_1_1_1_1_1_10_200_200_prerecon.matrix";
-            break;
-        case 1:
-            pk_file = "BOSSmultipoles/ps1D_BOSS_DR12_SGC_z" + itos(zBOSS) + "_COMPnbar_TSC_700_700_700_400_renorm.dat";
-            Mfname  = "BOSSmultipoles/M_BOSS_DR12_SGC_z" + itos(zBOSS) + "_V6C_1_1_1_1_1_1200_2000.matrix";
-            Wfname  = "BOSSmultipoles/W_BOSS_DR12_SGC_z" + itos(zBOSS) + "_V6C_1_1_1_1_1_10_200_2000_averaged_v1.matrix";
-            Cfname  = "BOSSmultipoles/C_2048_BOSS_DR12_SGC_z" + itos(zBOSS) + "_V6C_1_1_1_1_1_10_200_200_prerecon.matrix";
-            break;
-		default:
-			std::cerr << "Invalid ns_type: " << NS << std::endl;
-    		return 1;
-    }
-
-    Eigen::VectorXd Bpk(120);
-    ps_fileload(pk_file, Bpk);
-
-    Eigen::MatrixXd M(2000, 1200);
-    Eigen::MatrixXd W(200, 2000);
-    Eigen::MatrixXd C(120, 120);
-    mwc_fileload(Mfname, Wfname, Cfname, M, W, C);
-    Eigen::MatrixXd WM = W * M;
+    std::cout << "setup time: " << omp_get_wtime() - t_start << " s" << std::endl;
 
     int k = 0;
     long long int ii;
@@ -192,24 +245,12 @@ int main(int argc, char **argv) {
     std::vector<double> chi2list(Nmc);
     std::vector<double> dvlist(Nmc);
     std::vector<double> vthlist(Nmc);
-    std::ofstream dfile(OutBase+"_others_cov_chi2.dat");
-    dfile << "delta_v" << " " << "Vmax_threshould" << " " << "chi2" << std::endl;
-    dfile << std::setprecision(15);
-    std::ofstream ofile(OutBase+"_cov_chi2.dat");
-    ofile << "# git: " << GIT_HASH << "\n";
-    ofile << "# config: " << argv[1] << "\n";
-    ofile << "# v_th_init: " << v_th << " delta_v_init: " << delta_v << "\n";
-    ofile << "# step_cov: " << cov_mat(0,0) << " " << cov_mat(0,1) << " " << cov_mat(1,1) << "\n";
-    ofile << "# mcmc_seed: " << mcmc_seed << "\n";
-    ofile << "# fit_kmax: " << fit_kmax << "\n";
-    ofile << "# n_mc: " << Nmc << "\n";
-    ofile << "delta_v" << " " << "Vmax_threshould" << " " << "chi2" << std::endl;
-    ofile << std::setprecision(15);
 
     for (k = 0; k < Nmc; k++) {
+        const double t_step = omp_get_wtime();
         std::cout << "loop number: " << k << std::endl;
         chi2 = 0;
-        gsl_rng_set(rand_halo, 12345);
+        gsl_rng_set(rand_halo, kHaloSeed);
         ii = 0;
         std::cout << "resize halos ... ";
         halos.resize(halos_full.size());
@@ -266,13 +307,13 @@ int main(int argc, char **argv) {
         }
         std::cout << "check delta_v = " << delta_v << std::endl;
         std::cout << "check v_th = " << v_th << std::endl;
-        chi_square(Bpk, WM, C, pk0, pk2, pk4, chi2, fit_kmax);
-        //chi_square_hartlap(Bpk, WM, C, pk0, pk2, pk4, chi2, fit_kmax);
+        chi_square(Bpk, WM, C, pk0, pk2, pk4, chi2, fit_kmax, use_hartlap);
         std::cout << "chi2 = " << std::setprecision(16) << chi2 << std::endl;
         mcmc(chi2, delta_v, v_th, chi2list, dvlist, vthlist, rand_mcmc, k, ofile, dfile, cov_mat);
 
-        time_t t2 = time(0);
-        std::cout << "finish time: " << t2 - t1 << std::endl;
+        const double now = omp_get_wtime();
+        std::cout << "step time: "  << now - t_step  << " s, "
+                  << "total time: " << now - t_start << " s" << std::endl;
         std::cout << "##############################################" << std::endl;
     }
     gsl_rng_free(rand_halo);
