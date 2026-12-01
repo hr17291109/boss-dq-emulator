@@ -11,7 +11,6 @@
 #include <Eigen/Dense>
 #include <gsl/gsl_rng.h>
 #include <gsl/gsl_randist.h>
-#include "binneddata.hpp"
 
 
 [[noreturn]] inline void die(const std::string& msg) {
@@ -51,7 +50,7 @@ inline Eigen::MatrixXd read_matrix_file(const std::string& fname, int nrows, int
     return m;
 }
 
-void ps_fileload(const std::string& fname, Eigen::VectorXd& pk) {
+inline void ps_fileload(const std::string& fname, Eigen::VectorXd& pk) {
     Eigen::VectorXd k_ps(400);
     Eigen::VectorXd k_eff(400);
     Eigen::VectorXd pk0(400);
@@ -114,7 +113,7 @@ void ps_fileload(const std::string& fname, Eigen::VectorXd& pk) {
     if (!pk.allFinite())           die(fname + ": non-finite power spectrum");
 }
 
-void mwc_fileload(const std::string &Mfname, const std::string &Wfname, const std::string &Cfname, Eigen::MatrixXd &M, Eigen::MatrixXd &W, Eigen::MatrixXd &C) {
+inline void mwc_fileload(const std::string &Mfname, const std::string &Wfname, const std::string &Cfname, Eigen::MatrixXd &M, Eigen::MatrixXd &W, Eigen::MatrixXd &C) {
     std::cout <<  "load M file ... " << std::flush;
     M = read_matrix_file(Mfname, 2000, 1200);
     std::cout <<  "done." << std::endl;
@@ -153,7 +152,7 @@ inline double hartlap_factor(int n_data, int n_mocks = 2048) {
     return double(n_mocks - n_data - 2) / double(n_mocks - 1);
 }
 
-void chi_square(const Eigen::VectorXd &Bpk, const Eigen::MatrixXd &WM,
+inline void chi_square(const Eigen::VectorXd &Bpk, const Eigen::MatrixXd &WM,
                 const Eigen::MatrixXd &C, const BinnedData &pk0,
                 const BinnedData &pk2, const BinnedData &pk4,
                 double &x2, double fit_kmax, bool use_hartlap) {
@@ -221,7 +220,7 @@ void chi_square(const Eigen::VectorXd &Bpk, const Eigen::MatrixXd &WM,
     //x2 = delta.transpose() * Cinv_sub * delta;
 }
 
-void mcmc(double chi2, double& delta_v, double& v_th,
+inline void mcmc(double chi2, double& delta_v, double& v_th,
           std::vector<double>& chi2list, std::vector<double>& dvlist,
           std::vector<double>& vthlist, gsl_rng* rand_ins, int k,
           std::ofstream& ofs, std::ofstream& dfs, Eigen::Matrix2d cov) {

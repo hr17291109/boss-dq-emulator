@@ -8,7 +8,6 @@
 #include <vector>
 #include <omp.h>
 #include <fftw3.h>
-#include <random>
 #include <gsl/gsl_rng.h>
 #include <yaml-cpp/yaml.h>
 #include "binneddata.hpp"
