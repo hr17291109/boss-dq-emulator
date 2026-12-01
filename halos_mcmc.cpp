@@ -128,8 +128,8 @@ int main(int argc, char **argv) {
     #endif
 
     // output files
-    std::ofstream ofile(OutBase+"_cov_chi2.dat");
-    std::ofstream dfile(OutBase+"_others_cov_chi2.dat");
+    std::ofstream ofile(OutBase + "_chain.dat");
+    std::ofstream dfile(OutBase + "_rejected.dat");
     if (!ofile || !dfile) {
         die("cannot open output files for " + OutBase + " (does the directory exist?)");
     }
@@ -146,7 +146,7 @@ int main(int argc, char **argv) {
         << "# fit_kmax: "  << fit_kmax << "\n"
         << "# hartlap: "   << (use_hartlap ? "true" : "false") << "\n"
         << "# n_mc: "      << Nmc << "\n";
-        f << "delta_v Vmax_threshould chi2" << std::endl;
+        f << "delta_v Vmax_threshold chi2" << std::endl;
     };
     write_header(ofile);
     write_header(dfile);

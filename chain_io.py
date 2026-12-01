@@ -2,13 +2,14 @@
 from pathlib import Path
 import pandas as pd
 
-CHAIN_COLUMNS = ["delta_v", "Vmax_threshould", "chi2"]
-CHAIN_SUFFIXES    = ("_cov_chi2.dat",)
-REJECTED_SUFFIXES = ("_others_cov_chi2.dat",)
+CHAIN_SUFFIXES    = ("_chain.dat", "_cov_chi2.dat")
+REJECTED_SUFFIXES = ("_rejected.dat", "_others_cov_chi2.dat")
+CHAIN_COLUMNS = ["delta_v", "Vmax_threshold", "chi2"]
 
 def read_chain(path) -> pd.DataFrame:
     """Read a chain file. Lines starting with # are skipped."""
     df = pd.read_csv(path, sep=r"\s+", comment="#")
+    df = df.rename(columns={"Vmax_threshould": "Vmax_threshold"})
     if list(df.columns) != CHAIN_COLUMNS:
         raise ValueError(f"{path}: unexpected columns {list(df.columns)}")
     if df.isna().any().any():

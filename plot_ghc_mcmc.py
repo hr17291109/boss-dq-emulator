@@ -5,7 +5,7 @@ from matplotlib.patches import Ellipse
 from getdist import MCSamples, plots
 from chain_io import read_chain
 
-LABELS = {"delta_v": r"\Delta V_{\rm max}", "Vmax_threshould": r"V_{\rm max,th}"}
+LABELS = {"delta_v": r"\Delta V_{\rm max}", "Vmax_threshold": r"V_{\rm max,th}"}
 
 class MCMCResult:
     labels: list
