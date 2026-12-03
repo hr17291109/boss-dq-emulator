@@ -47,11 +47,18 @@ class MCMCResult:
         if dup != n_rej:
             raise ValueError(f"duplicated rows ({dup}) != others rows ({n_rej})")
 
-    def prop_next_run(self, n_start=4, spread=2.0, jitter=1.0):
-        d = self.X.shape[1]
-        Sigma_prop = (2.38 ** 2 / d) * self.cov
+    def post_burn(self, nburn=0):
+        if not 0 <= nburn <= len(self.X) - 2:
+            raise ValueError(f"nburn={nburn} is out of range for a chain of {len(self.X)} rows")
+        return self.X[nburn:], self.chi2[nburn:]
 
-        w, v = np.linalg.eigh(self.cov)
+    def prop_next_run(self, n_start=4, spread=2.0, jitter=1.0, nburn=0):
+        X, _ = self.post_burn(nburn)
+        cov = np.cov(X, rowvar=False)
+        d = self.X.shape[1]
+        Sigma_prop = (2.38 ** 2 / d) * cov
+
+        w, v = np.linalg.eigh(cov)
         sig = np.sqrt(w)
         wide, narrow = -1, 0
         offs = np.linspace(-spread, spread, n_start)
@@ -62,11 +69,13 @@ class MCMCResult:
                            for o, s in zip(offs, sgn)])
         return Sigma_prop, starts
 
-    def mcplot(self, pair=(0, 1), ax=None, savefig=None):
+    def mcplot(self, pair=(0, 1), ax=None, savefig=None, nburn=0):
         i, j = [self.params.index(p) if isinstance(p, str) else p for p in pair]
         if ax is None:
             _, ax = plt.subplots(figsize=(8, 6))
         sel = np.ix_([i, j], [i, j])
+        X, _ = self.post_burn(nburn)
+        mean, cov = X.mean(axis=0), np.cov(X, rowvar=False)
 
         ax.scatter(self.Xr[:, i], self.Xr[:, j], s=14, c="0.65",
                     alpha=0.6, edgecolors="none",
@@ -78,14 +87,14 @@ class MCMCResult:
                 mec="k", mew=1.2, zorder=5,
                 label=rf"minimum $\chi^2={self.chi2min:.3f}$")
 
-        w, v = np.linalg.eigh(self.cov[sel])
+        w, v = np.linalg.eigh(cov[sel])
         angle = np.degrees(np.arctan2(v[1, -1], v[0, -1]))
         for k, ls in [(1, "-"), (2, "--")]:
-            ax.add_patch(Ellipse((self.mean[i], self.mean[j]),
+            ax.add_patch(Ellipse((mean[i], mean[j]),
                                  2 * k * np.sqrt(w[-1]), 2 * k * np.sqrt(w[0]),
                                  angle=angle, fill=False,
                                  color="crimson", lw=2, ls=ls, zorder=4))
-        ax.plot([], [], color="crimson", label=r"chain 1, 2$\sigma$")
+        ax.plot([], [], color="crimson", label=rf"1, 2$\sigma$ (nburn={nburn})")
 
         ax.set_xlabel(f"${self.labels[i]}$")
         ax.set_ylabel(f"${self.labels[j]}$")
@@ -119,6 +128,28 @@ def format_step_covariance(C, key="step_covariance", fmt=".8g",
     lines.append(f"{key}:")
     lines += ["  - [" + ", ".join(f"{x:{fmt}}" for x in row) + "]" for row in C]
     return "\n".join(lines)
+
+def trace_plot(chains, nburn=0, savefig=None):
+    first = chains[0]
+    n_row = len(first.params) + 1
+    fig, axes = plt.subplots(n_row, 1, figsize=(8, 2.2 * n_row), sharex=True)
+    for k, c in enumerate(chains, 1):
+        for i in range(len(first.params)):
+            axes[i].plot(c.X[:, i], lw=0.7, label=f"chain {k}")
+        axes[-1].plot(c.chi2, lw=0.7)
+    for i, lab in enumerate(first.labels):
+        axes[i].set_ylabel(f"${lab}$")
+    axes[-1].set_ylabel(r"$\chi^2$")
+    axes[-1].set_xlabel("step")
+    if nburn > 0:
+        for ax in axes:
+            ax.axvline(nburn, color="r", ls="--", lw=1)
+    if len(chains) > 1:
+        axes[0].legend(fontsize=8, ncol=len(chains))
+    if savefig:
+        fig.tight_layout()
+        fig.savefig(savefig, dpi=140, bbox_inches="tight")
+    return fig, axes
 
 def gd_mcplot(chains, nburnin=0, savefig=None):
     names = chains[0].params
