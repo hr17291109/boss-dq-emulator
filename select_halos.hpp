@@ -756,8 +756,8 @@ void load_halo_full_massthreshold(std::string FileBase, int snapnum, double thre
 	std::cerr << "Most massive halo: " << hoststr[0].mass << " M_sun/h" << std::endl;
 }
 
-
-void load_halo_full_vmaxthreshold(std::string FileBase, int snapnum, std::vector<myhosthalo_full_str> &hoststr)
+template <class HaloT>
+void load_halo_full_vmaxthreshold(std::string FileBase, int snapnum, std::vector<HaloT> &hoststr)
 {
 	std::string buf;
 	std::ifstream fin;

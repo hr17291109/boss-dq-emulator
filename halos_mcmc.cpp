@@ -236,7 +236,7 @@ int main(int argc, char **argv) {
 
     std::cerr << "### Load halos from " << FileBase+"/halo_catalog" << " ###" << std::endl;
     std::vector<myhosthalo_str> halos;
-    std::vector<myhosthalo_full_str> halos_full;
+    std::vector<myhosthalo_str> halos_full;
     load_halo_full_vmaxthreshold(FileBase, snapnum, halos_full);
     std::cout << "setup time: " << omp_get_wtime() - t_start << " s" << std::endl;
 
